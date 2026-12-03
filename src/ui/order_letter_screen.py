@@ -42,6 +42,7 @@ from data.database import (
 from data.database import get_pdf_print_layout
 from ui.batch_export import draw_placeholder_pdf_page
 from ui.pdf_layout import write_copy_pdf, choose_company_copies
+from data.holiday_repo import has_recorded_service
 from ui.daily_contact_screen import (
     _normalize_template_name, _set_cell_text, _set_docx_text, _template_dirs,
     _WORD_NS, _W_NS,
@@ -638,7 +639,7 @@ def build_order_letter_pdf_page(
     numbers again rather than reusing the old ones. Used by
     ui/work_pipeline_screen.py's "generate everything" action. Returns
     "data" / "holiday" / "empty" for the caller's summary."""
-    if date_str in holiday_labels:
+    if date_str in holiday_labels and not has_recorded_service(date_str):
         label = holiday_labels[date_str] or "بدون سبب محدد"
         draw_placeholder_pdf_page(
             painter, page_w, page_h, f"{date_str} — يوم عطلة", f"📅 عطلة: {label}",

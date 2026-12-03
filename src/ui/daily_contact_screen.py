@@ -32,7 +32,7 @@ from config.settings import (
     FONT_BODY, FONT_CAPTION, FONT_LABEL, FONT_SECTION,
 )
 from core.attendance_estimate import EstimateResult, estimate_attendance
-from core.active_cycles import visible_cycles
+from core.active_cycles import visible_cycles, document_cycles
 from core.contact_counts import (
     CATEGORY_COLLEGIAL, CATEGORY_PRIMARY, CATEGORY_QUALIFYING,
     count_students, empty_counts,
@@ -46,6 +46,7 @@ from ui.document_header import (
 from data.database import get_pdf_print_layout
 from ui.batch_export import draw_placeholder_pdf_page
 from ui.pdf_layout import write_copy_pdf
+from data.holiday_repo import has_recorded_service
 from ui.theme import body_font_family
 from ui.widgets.date_input import DateInput
 from ui.widgets.icon_button import IconButton
@@ -519,6 +520,11 @@ def _fill_contact_document_xml(
         if total_index < len(total_cells):
             _set_cell_text(total_cells[total_index], contact.grand_total)
 
+    active = document_cycles(list(contact_by_meal.values()))
+    for cycle, row in zip(('primary', 'collegial', 'qualifying'), rows[3:6]):
+        if cycle not in active:
+            tables[0].remove(row)
+
 
 def _draw_contact_pdf_text(
     painter: QPainter,
@@ -648,6 +654,8 @@ def _draw_daily_contact_pdf_page(
         (_LBL_QUALIFYING, "qualifying_granted", "qualifying_complement"),
         (_LBL_MONITORS, "monitors", "monitors_complement"),
     ]
+    active = document_cycles(contacts)
+    rows_data = [row for row in rows_data if row[1].split('_')[0] in (*active, 'monitors')]
 
     footer_h = 90.0
     table_x = margin
@@ -1180,7 +1188,7 @@ def build_contact_pdf_page(
     real رقم الوثيقة for a date that never had one. Used by
     ui/work_pipeline_screen.py's "generate everything" action. Returns
     "data" / "holiday" / "empty" for the caller's summary."""
-    if date_str in holiday_labels:
+    if date_str in holiday_labels and not has_recorded_service(date_str):
         label = holiday_labels[date_str] or "بدون سبب محدد"
         draw_placeholder_pdf_page(
             painter, page_w, page_h, f"{date_str} — يوم عطلة", f"📅 عطلة: {label}",

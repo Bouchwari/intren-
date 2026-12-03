@@ -8,7 +8,7 @@ from pathlib import Path
 from PySide6.QtCore import QDate, Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QFont
 from PySide6.QtWidgets import (
-    QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox,
+    QComboBox, QDialog, QFileDialog, QFrame, QHBoxLayout, QLabel, QMessageBox,
     QPushButton, QVBoxLayout, QWidget,
 )
 
@@ -16,14 +16,15 @@ from config.settings import (
     COLOR_ACCENT, COLOR_BORDER, COLOR_PANEL, COLOR_PANEL_ALT, COLOR_PAPER,
     COLOR_TEXT_PRIMARY, FONT_BODY, FONT_SECTION,
 )
-from core.bulk_daily_entry import save_bulk_daily_entries
+from core.bulk_daily_entry import CYCLE_LABELS, preferred_bulk_cycle, save_bulk_daily_entries
+from core.active_cycles import chosen_cycles
+from data.students_repo import get_level_preferences
 from ui.bulk_daily_excel import create_bulk_workbook, load_bulk_workbook
 from ui.widgets.date_input import DateInput
 from ui.widgets.icon_button import IconButton
 
 
 _TITLE = "الإدخال اليومي عبر Excel"
-_SCOPE = "الإعدادي  •  منحة كاملة"
 _NOTICE = (
     "خانة الغياب اختيارية: إذا تركتها فارغة فسيعتبرها البرنامج 0، "
     "ويمكنك تغييرها لاحقاً."
@@ -72,14 +73,22 @@ class BulkDailyEntryDialog(QDialog):
         font.setBold(True)
         title.setFont(font)
         title.setStyleSheet(f"color:{COLOR_TEXT_PRIMARY};")
-        scope = QLabel(_SCOPE)
-        scope.setStyleSheet(
+        self._cycle_combo = QComboBox()
+        selected = chosen_cycles(get_level_preferences())
+        for cycle, label in CYCLE_LABELS.items():
+            if not selected or cycle in selected:
+                self._cycle_combo.addItem(label, cycle)
+        self._cycle_combo.setCurrentIndex(self._cycle_combo.findData(preferred_bulk_cycle()))
+        if self._cycle_combo.currentIndex() < 0:
+            self._cycle_combo.setCurrentIndex(0)
+        self._cycle_combo.setStyleSheet(
             f"background:{COLOR_PANEL_ALT}; color:{COLOR_TEXT_PRIMARY};"
             f"border:1px solid {COLOR_BORDER}; border-radius:6px;"
             f"padding:6px 12px; font-size:{FONT_BODY}px; font-weight:bold;")
         row.addWidget(title)
         row.addStretch()
-        row.addWidget(scope)
+        row.addWidget(self._cycle_combo)
+        row.addWidget(QLabel('منحة كاملة'))
         return row
 
     def _notice_panel(self) -> QFrame:
@@ -163,7 +172,7 @@ class BulkDailyEntryDialog(QDialog):
         if path.suffix.lower() != ".xlsx":
             path = path.with_suffix(".xlsx")
         try:
-            meal_count = create_bulk_workbook(path, start, end)
+            meal_count = create_bulk_workbook(path, start, end, cycle=self._cycle_combo.currentData())
         except Exception as exc:
             _LOGGER.exception("Bulk Excel export failed")
             QMessageBox.critical(self, "خطأ", f"تعذر إنشاء ملف Excel:\n{exc}")
@@ -192,6 +201,7 @@ class BulkDailyEntryDialog(QDialog):
             if imported.blank_absence_count else ""
         )
         message = (
+            f"السلك الدراسي: {CYCLE_LABELS[imported.cycle]}\n"
             f"سيتم حفظ {len(imported.entries)} وجبة من {imported.first_date} "
             f"إلى {imported.last_date}.{blank_note}\n\nهل تريد المتابعة؟"
         )

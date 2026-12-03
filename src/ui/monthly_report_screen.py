@@ -30,6 +30,7 @@ from config.settings import (
     FONT_BODY, FONT_LABEL, FONT_SECTION,
 )
 from core.models import MonthlyMealSummary
+from core.active_cycles import document_cycles
 from data.database import (
     get_monthly_report_notes, get_monthly_summaries,
     get_months_with_data, get_school_settings,
@@ -290,6 +291,8 @@ def _draw_monthly_summary_pdf_page(
         ("تأهيلي", "contact_qualifying", "absence_qualifying"),
         ("معلمو الداخلية", "contact_monitors", "absence_monitors"),
     ]
+    active = document_cycles(summaries)
+    sectors = [row for row in sectors if row[1].split('_')[1] in (*active, 'monitors')]
     detail_rows = []
     for s in summaries:
         color = _MEAL_COLORS.get(s.meal_type, COLOR_ACCENT)
@@ -450,6 +453,8 @@ def _write_monthly_summary_excel(
         ("تأهيلي", "contact_qualifying", "absence_qualifying"),
         ("معلمو الداخلية", "contact_monitors", "absence_monitors"),
     ]
+    active = document_cycles(summaries)
+    sectors = [row for row in sectors if row[1].split('_')[1] in (*active, 'monitors')]
     for s in summaries:
         meal_lbl = MEAL_LABELS.get(s.meal_type, s.meal_type)
         for index, (sector_label, contact_attr, absence_attr) in enumerate(sectors):
@@ -921,6 +926,8 @@ class MonthlyReportScreen(QWidget):
         from PySide6.QtWidgets import QDialog
         from data.database import get_all_students
         from data.student_meals_repo import period_student_meals
+        from core.active_cycles import chosen_cycles
+        from data.students_repo import get_level_preferences
         from ui.student_meals_dialog import StudentMealsDialog
         from ui.expense_roster_export import write_expense_roster_excel
 
@@ -942,7 +949,8 @@ class MonthlyReportScreen(QWidget):
             has_ramadan = any(v.get(MEAL_IFTAR, 0) or v.get(MEAL_SHOUR, 0) for v in counts.values())
             path = Path(filename).with_suffix('.xlsx')
             write_expense_roster_excel(path, get_school_settings(), students, months,
-                                      has_ramadan, meal_counts=counts)
+                                      has_ramadan, meal_counts=counts,
+                                      selected_cycles=chosen_cycles(get_level_preferences()))
             QMessageBox.information(self, 'تم', f'تم حفظ الملف\n{path}')
         except Exception:
             logging.getLogger(__name__).exception('Cannot export student meals')

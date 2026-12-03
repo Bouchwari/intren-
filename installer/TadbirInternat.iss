@@ -1,5 +1,5 @@
 #define MyAppName "تدبير الداخلية المدرسية"
-#define MyAppVersion "1.5.6"
+#define MyAppVersion "1.5.8"
 #define MyAppPublisher "Bouchwari"
 #define MyAppExeName "TadbirInternat.exe"
 #ifndef MyAppSource

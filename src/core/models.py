@@ -203,6 +203,7 @@ class BulkDailyEntry:
     meal_type: str
     attendance: int
     absence: int
+    cycle: str = 'collegial'
 
 
 @dataclass

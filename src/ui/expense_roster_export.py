@@ -36,6 +36,7 @@ from config.settings import (
     GRANT_FULL, SECTION_CANTINE, SECTION_DAR_TALIB, SECTION_INTERNAT,
 )
 from core.models import SchoolSettings, Student
+from core.contact_counts import student_category
 from ui.excel_layout import fit_wrapped_rows, prefer_single_line, columns_width_pixels
 from ui.excel_images import embed_template_header
 
@@ -168,6 +169,9 @@ def _header_image_bytes() -> Optional[bytes]:
 
 def _cycle_of(student: Student) -> str:
     """Return the sheet name a student belongs on, defaulting to اعدادي."""
+    category = student_category(student)
+    if category in {'primary', 'collegial', 'qualifying'}:
+        return {'primary': 'ابتدائي', 'collegial': 'اعدادي', 'qualifying': 'تأهيلي'}[category]
     raw = f"{student.cycle} {student.education_type}".strip()
     for sheet_name, needles in _CYCLE_MATCH.items():
         if any(needle in raw for needle in needles):
@@ -420,6 +424,7 @@ def write_expense_roster_excel(
     path: Path, settings: Optional[SchoolSettings], students: List[Student],
     months: List[tuple], has_ramadan: bool = False,
     meal_counts: dict | None = None,
+    selected_cycles: set[str] | None = None,
 ) -> None:
     """Write بيانات المصاريف for the given quarter — one sheet per cycle.
 
@@ -435,17 +440,23 @@ def write_expense_roster_excel(
 
     grouped = group_students_by_cycle(students)
     monitors = [s for s in students if s.is_monitor]
+    categories = {'ابتدائي': 'primary', 'اعدادي': 'collegial', 'تأهيلي': 'qualifying'}
+    keep = set(selected_cycles) if selected_cycles else set(categories.values())
+    keep.update(categories[sheet] for sheet, people in grouped.items() if people)
+    if monitors and not keep.intersection({'collegial', 'qualifying'}):
+        keep.add('collegial')
+    monitor_sheet = 'اعدادي' if 'collegial' in keep else 'تأهيلي'
     image_bytes = _header_image_bytes()
     image_boxes = []
 
     for sheet_name, caption, takes_ramadan, has_monitors, header_row in _CYCLE_SHEETS:
+        if categories[sheet_name] not in keep:
+            continue
         meal_headers = list(_NORMAL_MEAL_HEADERS)
         if takes_ramadan and has_ramadan:
             meal_headers += _RAMADAN_MEAL_HEADERS
-        # Monitors serve the whole internat, not one cycle. They are listed
-        # on اعدادي only — repeating them on every sheet that has the table
-        # would claim the same people twice across the dossier.
-        sheet_monitors = monitors if sheet_name == "اعدادي" else []
+        # List monitors once on an available secondary-school sheet.
+        sheet_monitors = monitors if sheet_name == monitor_sheet else []
         _write_cycle_sheet(
             wb, sheet_name, caption, meal_headers, has_monitors,
             grouped.get(sheet_name, []), sheet_monitors, settings, months,

@@ -176,3 +176,13 @@ class ReportPreferenceTests(unittest.TestCase):
             dialog.assert_called_once_with(["2026-10-28"], None)
         self.assertIsNone(result)
         self.assertIsNone(database.get_daily_report("2026-10-28"))
+
+    def test_review_includes_a_holiday_with_recorded_meals(self):
+        day = '2026-11-06'
+        database.add_holiday(Holiday(date=day, label='Holiday'))
+        database.save_daily_contact(DailyContact(date=day, meal_type='ghada', collegial_granted=10))
+        with patch.object(options, 'ReportReviewDialog') as dialog:
+            dialog.return_value.exec.return_value = QDialog.DialogCode.Rejected
+            result = options.review_report_range(None, QDate(2026, 11, 6), QDate(2026, 11, 6))
+            dialog.assert_called_once_with([day], None)
+        self.assertIsNone(result)

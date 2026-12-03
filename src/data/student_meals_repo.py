@@ -40,8 +40,7 @@ def monthly_student_meals(month, students, *, use_saved=True):
     calendar.monthrange(year, number)
     with _connection() as conn:
         contacts = conn.execute(
-            'SELECT * FROM daily_contact WHERE date LIKE ? AND date NOT IN '
-            '(SELECT date FROM holidays)', (month + '-%',)).fetchall()
+            'SELECT * FROM daily_contact WHERE date LIKE ?', (month + '-%',)).fetchall()
         absences = conn.execute('SELECT * FROM daily_absence WHERE date LIKE ?',
                                 (month + '-%',)).fetchall()
         saved = conn.execute('SELECT value FROM app_preferences WHERE key=?',
@@ -64,7 +63,8 @@ def monthly_student_meals(month, students, *, use_saved=True):
     for columns, people in groups.items():
         people = sorted(people, key=lambda student: student.id)
         for meal in MEALS:
-            days = [row for row in contacts if row['meal_type'] == meal]
+            days = [row for row in contacts if row['meal_type'] == meal
+                    and any(row[col] > 0 for col in columns)]
             total = 0
             for row in days:
                 absent = missed.get((row['date'], meal))

@@ -156,7 +156,7 @@ class BulkDailyEntryTests(unittest.TestCase):
         self.assertIsNone(sheet["D7"].value)
         self.assertIsNone(sheet["E7"].value)
 
-    def test_holiday_is_not_imported_and_ramadan_uses_two_meals(self) -> None:
+    def test_holiday_has_editable_ramadan_meal_rows(self) -> None:
         database.save_school_settings(SchoolSettings(
             school_name="اختبار", school_year="2026/2027", director="مدير",
             ramadan_start="2026-03-01", ramadan_end="2026-03-30",
@@ -170,11 +170,74 @@ class BulkDailyEntryTests(unittest.TestCase):
         workbook = load_workbook(path)
         self.addCleanup(workbook.close)
         sheet = workbook[SHEET_TITLE]
-        self.assertEqual([sheet.cell(row, 6).value for row in range(6, 9)], [
-            MEAL_IFTAR, MEAL_SHOUR, None,
+        self.assertEqual([sheet.cell(row, 6).value for row in range(6, 11)], [
+            MEAL_IFTAR, MEAL_SHOUR, None, MEAL_IFTAR, MEAL_SHOUR,
         ])
         self.assertIn("عطلة", sheet["C8"].value)
         self.assertEqual(sheet["D8"].fill.fgColor.rgb, "00E5E7EB")
+        sheet['D9'] = 40
+        workbook.save(path)
+        imported = load_bulk_workbook(path)
+        self.assertEqual(len(imported.entries), 1)
+        save_bulk_daily_entries(imported.entries)
+        self.assertEqual(database.get_day_contacts('2026-03-02')[0].collegial_granted, 40)
+
+    def test_numbers_on_a_legacy_holiday_banner_are_not_silently_lost(self):
+        day = QDate(2026, 6, 1).toPython()
+        database.add_holiday(Holiday(date=day.isoformat(), label='Holiday'))
+        path = self._workbook_path()
+        create_bulk_workbook(path, day, day)
+        workbook = load_workbook(path)
+        workbook[SHEET_TITLE]['D6'] = 10
+        workbook.save(path)
+        workbook.close()
+        with self.assertRaisesRegex(ValueError, 'لا يحدد وجبة'):
+            load_bulk_workbook(path)
+
+    def test_excel_holiday_service_exports_all_daily_documents(self):
+        from ui import daily_contact_screen, daily_absence_screen, daily_report_screen
+        from ui import daily_reception_screen, order_letter_screen
+        from ui.pdf_layout import write_copy_sheets
+
+        day = QDate(2026, 11, 6).toPython()
+        database.add_holiday(Holiday(date=day.isoformat(), label='Holiday'))
+        path = self._workbook_path()
+        create_bulk_workbook(path, day, day)
+        workbook = load_workbook(path)
+        sheet = workbook[SHEET_TITLE]
+        sheet['D7'] = 12
+        sheet['E7'] = 2
+        workbook.save(path)
+        workbook.close()
+        save_bulk_daily_entries(load_bulk_workbook(path).entries)
+        builders = [daily_contact_screen.build_contact_pdf_page,
+                    daily_absence_screen.build_absence_pdf_page,
+                    daily_report_screen.build_report_pdf_page,
+                    daily_reception_screen.build_reception_pdf_page,
+                    order_letter_screen.build_order_letter_pdf_page]
+        for builder in builders:
+            with self.subTest(document=builder.__name__):
+                output = Path(self._tmpdir.name) / (builder.__name__ + '.pdf')
+                counts, failed = write_copy_sheets(
+                    output, [day.isoformat()],
+                    lambda painter, w, h, date: builder(
+                        painter, w, h, date, {day.isoformat(): 'Holiday'}, None))
+                self.assertEqual(counts, {'data': 1})
+                self.assertEqual(failed, [])
+        self.assertTrue(database.is_holiday(day.isoformat()))
+
+    def test_saved_holiday_receipt_exports_without_contact_rows(self):
+        from core.models import DailyReceptionRecord
+        from ui.daily_reception_screen import build_reception_pdf_page
+        from ui.pdf_layout import write_copy_sheets
+        day = '2026-11-06'
+        database.add_holiday(Holiday(date=day, label='Holiday'))
+        database.save_daily_reception_record(DailyReceptionRecord(date=day, ftour_qty=12))
+        counts, failed = write_copy_sheets(
+            Path(self._tmpdir.name) / 'saved-receipt.pdf', [day],
+            lambda p, w, h, date: build_reception_pdf_page(p, w, h, date, {day: 'Holiday'}, None))
+        self.assertEqual(counts, {'data': 1})
+        self.assertEqual(failed, [])
 
     def test_import_rejects_absence_without_attendance(self) -> None:
         path = self._workbook_path()

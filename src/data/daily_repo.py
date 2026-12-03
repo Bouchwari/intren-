@@ -320,26 +320,17 @@ def get_recent_absences(limit: int = 60) -> List[DailyAbsence]:
 
 
 def upsert_bulk_daily_entries(entries: List[BulkDailyEntry]) -> None:
-    """Save middle-school full-grant values without altering other groups."""
-    contact_rows = [
-        (entry.date, entry.meal_type, entry.attendance)
-        for entry in entries
-    ]
-    absence_rows = [
-        (entry.date, entry.meal_type, entry.absence)
-        for entry in entries
-    ]
-    statement = """
-        INSERT INTO {table}
-            (date, meal_type, collegial_granted, collegial_paying)
-        VALUES (?, ?, ?, 0)
-        ON CONFLICT(date, meal_type) DO UPDATE SET
-            collegial_granted=excluded.collegial_granted,
-            collegial_paying=0
-    """
+    """Save each workbook's full-grant counts in its declared school cycle."""
+    columns = {'primary': 'primary_granted', 'collegial': 'collegial_granted',
+               'qualifying': 'qualifying_granted'}
     with _connection() as conn:
-        conn.executemany(statement.format(table="daily_contact"), contact_rows)
-        conn.executemany(statement.format(table="daily_absence"), absence_rows)
+        for entry in entries:
+            column = columns[entry.cycle]
+            legacy = f', {entry.cycle}_paying=0' if entry.cycle != 'primary' else ''
+            for table, count in (('daily_contact', entry.attendance), ('daily_absence', entry.absence)):
+                conn.execute(f'INSERT INTO {table}(date,meal_type,{column}) VALUES (?,?,?) '
+                             f'ON CONFLICT(date,meal_type) DO UPDATE SET {column}=excluded.{column}{legacy}',
+                             (entry.date, entry.meal_type, count))
 
 
 # ── Daily report CRUD ─────────────────────────────────────────────────────────

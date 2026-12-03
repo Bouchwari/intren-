@@ -1,9 +1,4 @@
-"""Counting rules for the daily contact sheet — moved out of
-src/ui/daily_contact_screen.py so the numbers can be unit tested.
-
-The logic below is copied exactly from the screen. It is not simplified or
-fixed in this step; only relocated.
-"""
+"""Shared cycle and grant classification for attendance and document exports."""
 from core.models import Student
 
 CATEGORY_PRIMARY = "primary"
@@ -22,25 +17,26 @@ GRANT_LUNCH = "lunch"
 def student_category(student: Student) -> str | None:
     if getattr(student, "is_monitor", False):
         return CATEGORY_MONITORS
-    level_text = " ".join(
-        str(value or "")
-        for value in (
-            getattr(student, "student_class", ""),
-            getattr(student, "cycle", ""),
-            getattr(student, "education_type", ""),
-        )
-    )
+    for field in ('cycle', 'student_class', 'education_type'):
+        category = cycle_category(getattr(student, field, ''))
+        if category is not None:
+            return category
+    return None
+
+
+def cycle_category(label: str) -> str | None:
     normalized = (
-        level_text
+        str(label or '')
         .replace("أ", "ا")
         .replace("إ", "ا")
         .replace("آ", "ا")
     )
-    if "ابتدائي" in normalized:
+    if "ابتدائي" in normalized or '1A' in normalized.split():
         return CATEGORY_PRIMARY
-    if "اعدادي" in normalized:
+    if "اعدادي" in normalized or '2A' in normalized.split():
         return CATEGORY_COLLEGIAL
-    if "تاهيلي" in normalized:
+    if ("تاهيلي" in normalized or "ثانوي" in normalized or "جذع" in normalized
+            or "باكالوريا" in normalized or set(normalized.split()) & {'3A', '4A'}):
         return CATEGORY_QUALIFYING
     return None
 

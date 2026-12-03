@@ -671,12 +671,14 @@ class SettingsScreen(QWidget):
         self._load_level_preferences()
 
     def _load_level_preferences(self) -> None:
+        from core.active_cycles import chosen_cycles, cycle_from_label
         prefs = get_level_preferences()
         cycles = set(prefs.get("cycles", []))
+        categories = chosen_cycles(prefs)
         education_types = set(prefs.get("education_types", []))
         if hasattr(self, "_cycle_checks"):
             for label, check in self._cycle_checks.items():
-                check.setChecked(not cycles or label in cycles)
+                check.setChecked(not cycles or label in cycles or cycle_from_label(label) in categories)
         if hasattr(self, "_type_checks"):
             for label, check in self._type_checks.items():
                 check.setChecked(not education_types or label in education_types)

@@ -15,7 +15,7 @@ from openpyxl.worksheet.worksheet import Worksheet
 from config.settings import (
     ARABIC_DAY_NAMES, MEAL_LABELS, RAMADAN_MEALS, REGULAR_MEALS,
 )
-from core.bulk_daily_entry import validate_bulk_daily_entries
+from core.bulk_daily_entry import CYCLE_LABELS, preferred_bulk_cycle, validate_bulk_daily_entries
 from core.models import BulkDailyEntry, DailyAbsence, DailyContact
 from core.ramadan import meals_for_date
 from data.database import (
@@ -45,6 +45,7 @@ _BORDER = "D1D5DB"
 class BulkWorkbookImport:
     entries: tuple[BulkDailyEntry, ...]
     blank_absence_count: int
+    cycle: str = 'collegial'
 
     @property
     def first_date(self) -> str:
@@ -62,16 +63,19 @@ def _date_range(start: date, end: date) -> Iterator[date]:
         current += timedelta(days=1)
 
 
-def create_bulk_workbook(path: Path, start: date, end: date) -> int:
+def create_bulk_workbook(path: Path, start: date, end: date, *, cycle: str | None = None) -> int:
     """Create a formatted template and return its editable meal-row count."""
     if end < start:
         raise ValueError("تاريخ النهاية يجب أن يكون بعد تاريخ البداية.")
+    cycle = preferred_bulk_cycle() if cycle is None else cycle
+    if cycle not in CYCLE_LABELS:
+        raise ValueError('سلك دراسي غير صالح.')
 
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = SHEET_TITLE
     _configure_sheet(sheet)
-    _write_headings(sheet)
+    _write_headings(sheet, cycle)
 
     holidays = {item.date: item.label for item in get_all_holidays()}
     settings = get_school_settings()
@@ -83,19 +87,19 @@ def create_bulk_workbook(path: Path, start: date, end: date) -> int:
         if date_text in holidays:
             _write_holiday_row(sheet, row, day, holidays[date_text])
             row += 1
-            continue
         contacts = {item.meal_type: item for item in get_day_contacts(date_text)}
         absences = {item.meal_type: item for item in get_day_absences(date_text)}
         for meal_type in meals_for_date(date_text, settings, overrides):
             _write_meal_row(
                 sheet, row, day, meal_type,
                 contacts.get(meal_type), absences.get(meal_type),
+                cycle,
             )
             row += 1
             meal_rows += 1
 
     _finish_sheet(sheet, row - 1)
-    _add_metadata(workbook, start, end)
+    _add_metadata(workbook, start, end, cycle)
     path.parent.mkdir(parents=True, exist_ok=True)
     workbook.save(path)
     workbook.close()
@@ -111,16 +115,17 @@ def _configure_sheet(sheet: Worksheet) -> None:
         sheet.column_dimensions[column].width = width
     sheet.column_dimensions["F"].hidden = True
     sheet.page_setup.orientation = "landscape"
+    sheet.page_setup.paperSize = 9
     sheet.page_setup.fitToWidth = 1
     sheet.sheet_properties.pageSetUpPr.fitToPage = True
 
 
-def _write_headings(sheet: Worksheet) -> None:
+def _write_headings(sheet: Worksheet, cycle: str) -> None:
     for row in range(1, 4):
         sheet.merge_cells(start_row=row, start_column=1, end_row=row, end_column=5)
     sheet["A1"] = "إدخال الحضور والغياب لعدة أيام"
-    sheet["A2"] = "الإعدادي - منحة كاملة"
-    sheet["A3"] = "ملاحظة: إذا تركت خانة الغياب فارغة فسيعتبرها البرنامج 0، ويمكن تغييرها لاحقاً."
+    sheet["A2"] = f'{CYCLE_LABELS[cycle]} - منحة كاملة'
+    sheet["A3"] = "خانة الغياب إذا تُركت فارغة تُحسب 0. أدخل وجبات أيام العطل في أسطر الوجبات أسفل تنبيه العطلة."
 
     sheet["A1"].font = Font(name="Arial", size=16, bold=True, color=_WHITE)
     sheet["A1"].fill = PatternFill("solid", fgColor=_DEEP_TEAL)
@@ -161,9 +166,11 @@ def _write_meal_row(
     meal_type: str,
     contact: DailyContact | None,
     absence: DailyAbsence | None,
+    cycle: str,
 ) -> None:
-    attendance = contact.collegial_granted if contact is not None else None
-    absence_count = absence.collegial_granted if absence is not None else None
+    column = cycle + '_granted'
+    attendance = getattr(contact, column) if contact is not None else None
+    absence_count = getattr(absence, column) if absence is not None else None
     values = (
         day, ARABIC_DAY_NAMES[day.weekday()], MEAL_LABELS.get(meal_type, meal_type),
         attendance, absence_count,
@@ -200,10 +207,10 @@ def _finish_sheet(sheet: Worksheet, last_row: int) -> None:
         sheet.print_area = f"A1:E{last_row}"
 
 
-def _add_metadata(workbook: Workbook, start: date, end: date) -> None:
+def _add_metadata(workbook: Workbook, start: date, end: date, cycle: str) -> None:
     metadata = workbook.create_sheet(_META_SHEET)
     metadata["A1"] = _SIGNATURE
-    metadata["A2"] = "collegial_full"
+    metadata["A2"] = cycle + '_full'
     metadata["A3"] = start.isoformat()
     metadata["A4"] = end.isoformat()
     metadata.sheet_state = "hidden"
@@ -220,12 +227,16 @@ def load_bulk_workbook(path: Path) -> BulkWorkbookImport:
             raise ValueError("إصدار نموذج Excel غير معروف.")
         if SHEET_TITLE not in workbook.sheetnames:
             raise ValueError("تعذر العثور على ورقة الإدخال اليومي.")
-        return _read_entries(workbook[SHEET_TITLE])
+        scope = str(metadata['A2'].value or '')
+        cycle = scope.removesuffix('_full')
+        if not scope.endswith('_full') or cycle not in CYCLE_LABELS:
+            raise ValueError('السلك الدراسي في نموذج Excel غير معروف.')
+        return _read_entries(workbook[SHEET_TITLE], cycle)
     finally:
         workbook.close()
 
 
-def _read_entries(sheet: Worksheet) -> BulkWorkbookImport:
+def _read_entries(sheet: Worksheet, cycle: str = 'collegial') -> BulkWorkbookImport:
     entries: list[BulkDailyEntry] = []
     blank_absences = 0
     for row in range(_DATA_ROW, sheet.max_row + 1):
@@ -233,6 +244,8 @@ def _read_entries(sheet: Worksheet) -> BulkWorkbookImport:
         attendance_raw = sheet.cell(row, 4).value
         absence_raw = sheet.cell(row, 5).value
         if not meal_type:
+            if not _is_blank(attendance_raw) or not _is_blank(absence_raw):
+                raise ValueError(f"السطر {row} لا يحدد وجبة. أدخل الأعداد في أسطر الوجبات؛ أنشئ نموذجاً جديداً إذا كان الملف قديماً.")
             continue
         if meal_type not in _ALLOWED_MEALS:
             raise ValueError(f"رمز الوجبة غير صالح في السطر {row}.")
@@ -247,10 +260,10 @@ def _read_entries(sheet: Worksheet) -> BulkWorkbookImport:
         else:
             absence = _count(absence_raw, row, "الغياب")
         day = _excel_date(sheet.cell(row, 1).value, row)
-        entries.append(BulkDailyEntry(day.isoformat(), meal_type, attendance, absence))
+        entries.append(BulkDailyEntry(day.isoformat(), meal_type, attendance, absence, cycle))
 
     validate_bulk_daily_entries(entries)
-    return BulkWorkbookImport(tuple(entries), blank_absences)
+    return BulkWorkbookImport(tuple(entries), blank_absences, cycle)
 
 
 def _is_blank(value: Any) -> bool:

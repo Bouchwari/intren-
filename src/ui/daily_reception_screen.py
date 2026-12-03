@@ -36,6 +36,7 @@ from data.database import (
 from data.database import get_pdf_print_layout
 from ui.batch_export import draw_placeholder_pdf_page
 from ui.pdf_layout import write_copy_pdf, choose_company_copies
+from data.holiday_repo import has_recorded_service
 from ui.daily_contact_screen import (
     _fill_contact_header_xml, _normalize_template_name, _set_cell_text,
     _set_docx_text, _template_dirs, _WORD_NS, _W_NS, _XML_SPACE,
@@ -458,20 +459,20 @@ def build_reception_pdf_page(
     day already confirmed keeps its saved quantities exactly, even if
     ورقة الاتصال changes later. Used by ui/work_pipeline_screen.py's
     "generate everything" action. Returns "data"/"holiday"/"empty"."""
-    if date_str in holiday_labels:
+    if date_str in holiday_labels and not has_recorded_service(date_str):
         label = holiday_labels[date_str] or "بدون سبب محدد"
         draw_placeholder_pdf_page(
             painter, page_w, page_h, f"{date_str} — يوم عطلة", f"📅 عطلة: {label}",
         )
         return "holiday"
-    if not get_day_contacts(date_str):
+    record = get_daily_reception_record(date_str)
+    if not get_day_contacts(date_str) and record is None:
         draw_placeholder_pdf_page(
             painter, page_w, page_h, f"{date_str} — لا توجد بيانات",
             "لم يتم تسجيل بيانات ورقة الاتصال لهذا اليوم بعد.",
         )
         return "empty"
 
-    record = get_daily_reception_record(date_str)
     if record is None:
         # Via _record_for_date so the day's OWN meals are stored: building the
         # record inline from ftour/ghada/asha only saved an all-zero record on

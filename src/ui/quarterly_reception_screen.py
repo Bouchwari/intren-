@@ -439,6 +439,8 @@ class QuarterlyReceptionScreen(QWidget):
         from PySide6.QtWidgets import QDialog
         from ui.student_meals_dialog import StudentMealsDialog
         from data.student_meals_repo import period_student_meals
+        from core.active_cycles import chosen_cycles
+        from data.students_repo import get_level_preferences
         if StudentMealsDialog(months, students, self).exec() != QDialog.DialogCode.Accepted:
             return
         default_name = f"بيانات_المصاريف_{months[0][0]}-{months[0][1]:02d}.xlsx"
@@ -454,7 +456,8 @@ class QuarterlyReceptionScreen(QWidget):
             has_ramadan = any(m["is_ramadan"] for m in self._quarter_data)
             write_expense_roster_excel(
                 path, get_school_settings(), students, months, has_ramadan,
-                meal_counts=period_student_meals(months, students))
+                meal_counts=period_student_meals(months, students),
+                selected_cycles=chosen_cycles(get_level_preferences()))
             QMessageBox.information(self, "تم", f"{_ROSTER_SAVED}{path}")
         except ImportError:
             _LOGGER.exception("openpyxl is unavailable — cannot export the roster")

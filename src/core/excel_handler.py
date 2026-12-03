@@ -254,7 +254,7 @@ def _cycle_label(raw: str) -> str:
         return "الابتدائي"
     if "اعدادي" in normalized:
         return "الإعدادي"
-    if "تاهيلي" in normalized or "باكالوريا" in normalized or "جذع" in normalized:
+    if "تاهيلي" in normalized or "ثانوي" in normalized or "باكالوريا" in normalized or "جذع" in normalized:
         return "التأهيلي"
     if "تقني" in normalized:
         return "التقني العالي"

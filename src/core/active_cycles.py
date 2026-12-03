@@ -16,9 +16,9 @@ Two rules, and the second one is the important one:
      on screen, still counted in every total and every document. Ticking the
      wrong box must never be able to do that.
 
-DOCUMENTS ARE NOT FILTERED BY THIS. The printed ورقة الاتصال and its siblings
-reproduce their ministry template row for row, zeros included — CLAUDE.md §9,
-and the user confirmed it again on 2026-08-29. This is for screens only.
+Document exports use document_cycles to follow the selected cycles and retain
+categories with figures in that document. Screens use visible_cycles to keep
+categories with historical data available for editing.
 
 Pure logic plus repository reads: no Qt, no Arabic (labels live in ui/).
 """
@@ -27,6 +27,7 @@ from typing import Dict, List, Optional, Set
 from core.contact_counts import (
     CATEGORY_COLLEGIAL, CATEGORY_MONITORS, CATEGORY_PRIMARY,
     CATEGORY_QUALIFYING,
+    cycle_category,
 )
 
 # The three school cycles, in the order every form lists them. معلمو الداخلية
@@ -46,14 +47,7 @@ def cycle_from_label(label: str) -> Optional[str]:
     The labels come from the level workbook the school imported, so they are
     matched loosely — the same way core.contact_counts classifies a pupil.
     """
-    normalized = _normalize(label)
-    if "ابتدائي" in normalized:
-        return CATEGORY_PRIMARY
-    if "اعدادي" in normalized:
-        return CATEGORY_COLLEGIAL
-    if "تاهيلي" in normalized:
-        return CATEGORY_QUALIFYING
-    return None
+    return cycle_category(label)
 
 
 def chosen_cycles(preferences: Dict) -> Set[str]:
@@ -94,3 +88,19 @@ def visible_cycles(preferences: Optional[Dict] = None) -> List[str]:
 
 def is_visible(cycle: str, preferences: Optional[Dict] = None) -> bool:
     return cycle in visible_cycles(preferences)
+
+
+def document_cycles(records, preferences: Optional[Dict] = None) -> List[str]:
+    """Selected cycles plus categories carrying figures in this document."""
+    if preferences is None:
+        from data.students_repo import get_level_preferences
+        preferences = get_level_preferences()
+    selected = chosen_cycles(preferences)
+    if not selected:
+        return list(SCHOOL_CYCLES)
+    for cycle in SCHOOL_CYCLES:
+        fields = (f'{cycle}_granted', f'{cycle}_paying', f'{cycle}_complement',
+                  f'contact_{cycle}', f'absence_{cycle}')
+        if any(getattr(record, field, 0) for record in records for field in fields):
+            selected.add(cycle)
+    return [cycle for cycle in SCHOOL_CYCLES if cycle in selected]

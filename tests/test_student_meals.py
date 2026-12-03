@@ -27,7 +27,7 @@ class StudentMealsTests(unittest.TestCase):
         self.students = [Student(id=1, full_name='Student A', cycle='2A', section='internat'),
                          Student(id=2, full_name='Student B', cycle='2A', section='internat')]
         database.save_daily_contact(DailyContact(date='2026-10-17', meal_type='ftour', collegial_granted=20))
-        database.save_daily_contact(DailyContact(date='2026-10-18', meal_type='ftour', collegial_granted=20))
+        database.save_daily_contact(DailyContact(date='2026-10-18', meal_type='ftour', collegial_granted=0))
         database.save_daily_contact(DailyContact(date='2026-10-19', meal_type='ghada', collegial_granted=0))
         database.add_holiday(Holiday(date='2026-10-18', label='Holiday'))
 
@@ -35,23 +35,24 @@ class StudentMealsTests(unittest.TestCase):
         database.DB_PATH = self.previous
         self.temp.cleanup()
 
-    def test_service_days_skip_holidays_zero_rows_and_other_months(self):
+    def test_service_days_skip_zero_rows_and_other_months(self):
         values = monthly_student_meals('2026-10', self.students)
         self.assertEqual(values[1]['ftour'], 1)
         self.assertEqual(values[1]['ghada'], 0)
         self.assertEqual(monthly_student_meals('2026-11', self.students)[1]['ftour'], 0)
 
-    def test_attestation_excludes_holiday_meals_and_daily_receipts(self):
+    def test_attestation_includes_recorded_holiday_meals_and_daily_receipts(self):
         from core.models import DailyReceptionRecord
         from data.monthly_repo import get_daily_meals_by_lot_for_month, sum_daily_reception_for_month
+        database.save_daily_contact(DailyContact(date='2026-10-18', meal_type='ftour', collegial_granted=20))
         database.save_daily_reception_record(DailyReceptionRecord(
             date='2026-10-17', ftour_qty=20))
         database.save_daily_reception_record(DailyReceptionRecord(
             date='2026-10-18', ftour_qty=20))
         rows = get_daily_meals_by_lot_for_month('2026-10')
-        self.assertEqual(rows[17]['lot901_ftour'], 0)
-        self.assertEqual(sum(row['lot901_ftour'] for row in rows), 20)
-        self.assertEqual(sum_daily_reception_for_month('2026-10')['ftour'], 20)
+        self.assertEqual(rows[17]['lot901_ftour'], 20)
+        self.assertEqual(sum(row['lot901_ftour'] for row in rows), 40)
+        self.assertEqual(sum_daily_reception_for_month('2026-10')['ftour'], 40)
 
     def test_zero_override_survives_new_days_and_quarter_rollup(self):
         save_student_meal_changes({'2026-10': {1: {'ftour': 0}}})
@@ -119,6 +120,15 @@ class StudentMealsTests(unittest.TestCase):
         self.assertEqual(sum(counts[i]['ghada'] for i in range(1, 5)), 3)
         self.assertEqual(counts[5]['ghada'], 1)
         self.assertEqual(counts[6]['ghada'], 1)
+
+    def test_holiday_service_reconciles_student_list_with_attestation(self):
+        from core.models import DailyAbsence
+        from data.student_meals_repo import monthly_meal_comparison
+        database.add_holiday(Holiday(date='2026-11-06', label='Holiday'))
+        database.save_daily_contact(DailyContact(date='2026-11-06', meal_type='ftour', collegial_granted=2))
+        database.save_daily_absence(DailyAbsence(date='2026-11-06', meal_type='ftour', collegial_granted=1))
+        counts = monthly_student_meals('2026-11', self.students)
+        self.assertEqual(monthly_meal_comparison('2026-11', self.students, counts)['lot901_ftour'], (1, 1))
 
     def test_redistribution_clears_only_current_month_on_approval(self):
         save_student_meal_changes({'2026-10': {1: {'ftour': 29}},

@@ -14,6 +14,7 @@ from config.settings import COLOR_ACCENT, COLOR_BORDER, COLOR_TEXT_PRIMARY
 from core.report_defaults import REPORT_SCALES, default_report_preferences
 from data.database import get_all_holidays, get_day_contacts, get_day_absences, get_daily_report
 from data.settings_repo import get_report_preferences, save_report_preferences
+from data.holiday_repo import has_recorded_service
 from ui.daily_report_screen import (
     _HYGIENE_ITEMS, _QUALITY_ITEMS, _BUILDING_ITEMS, _HYGIENE_SCALE, _THREE_SCALE,
     _report_for_date,
@@ -321,7 +322,7 @@ def review_report_range(parent: QWidget, start: QDate, end: QDate,
     dates = []
     for offset in range(start.daysTo(end) + 1):
         day = start.addDays(offset).toString("yyyy-MM-dd")
-        if day not in holidays and (include_empty or get_daily_report(day) or get_day_contacts(day) or get_day_absences(day)):
+        if (day not in holidays or has_recorded_service(day)) and (include_empty or get_daily_report(day) or get_day_contacts(day) or get_day_absences(day)):
             dates.append(day)
     if not dates:
         if not include_empty:

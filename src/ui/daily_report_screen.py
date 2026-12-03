@@ -43,6 +43,7 @@ from data.database import (
 from data.database import get_pdf_print_layout
 from ui.batch_export import draw_placeholder_pdf_page, pick_date_range
 from ui.pdf_layout import write_copy_pdf
+from data.holiday_repo import has_recorded_service
 from ui.daily_contact_screen import _academy_line, _province_line
 from ui.document_header import _template_header_image, official_font_family
 from ui.widgets.date_input import DateInput
@@ -594,7 +595,7 @@ def build_report_pdf_page(
     holiday placeholder, or a no-data placeholder. Used by
     ui/work_pipeline_screen.py's "generate everything" action. Returns
     "data" / "holiday" / "empty" for the caller's summary."""
-    if date_str in holiday_labels:
+    if date_str in holiday_labels and not has_recorded_service(date_str):
         label = holiday_labels[date_str] or "بدون سبب محدد"
         draw_placeholder_pdf_page(
             painter, page_w, page_h, f"{date_str} — يوم عطلة", f"📅 عطلة: {label}",

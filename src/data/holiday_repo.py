@@ -1,6 +1,4 @@
-"""Holiday/day-off CRUD — dates the مسير already knows the cafeteria is
-closed, entered in advance from Settings. Kept separate from daily_repo.py
-since holidays aren't per-meal records like contact/absence sheets."""
+"""Holiday calendar and recorded-service exceptions for document exports."""
 from typing import List
 
 from core.models import Holiday
@@ -32,6 +30,18 @@ def is_holiday(date: str) -> bool:
     with _connection() as conn:
         row = conn.execute("SELECT 1 FROM holidays WHERE date = ?", (date,)).fetchone()
     return row is not None
+
+
+def has_recorded_service(date: str) -> bool:
+    """Positive recorded meals take precedence over the holiday calendar."""
+    from data.daily_repo import get_day_contacts, get_daily_reception_record
+
+    if any(contact.grand_total > 0 for contact in get_day_contacts(date)):
+        return True
+    record = get_daily_reception_record(date)
+    return record is not None and any(
+        getattr(record, field) > 0 for field in
+        ('ftour_qty', 'ghada_qty', 'asha_qty', 'ftour_ramadan_qty', 'shour_qty'))
 
 
 # ── Ramadan per-day overrides ────────────────────────────────────────────────
